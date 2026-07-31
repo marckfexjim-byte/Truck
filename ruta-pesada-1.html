@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Ruta Pesada — Navegación para camioneros</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1B1E21">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ruta Pesada">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --asphalt:#1B1E21;
+    --asphalt-2:#24282C;
+    --asphalt-3:#2E3338;
+    --line-yellow:#F2B705;
+    --signal-green:#2FA84F;
+    --alto-red:#E0453F;
+    --info-blue:#4EA1D3;
+    --concrete:#9AA1A7;
+    --paper:#ECEEEF;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;}
+  body{
+    margin:0; background:var(--asphalt); color:var(--paper);
+    font-family:'Inter',system-ui,sans-serif;
+    overscroll-behavior-y:none;
+  }
+  h1,h2,h3,.display{font-family:'Oswald',sans-serif; font-weight:600; letter-spacing:.01em; margin:0;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  :focus-visible{outline:2px solid var(--line-yellow); outline-offset:2px;}
+  button{font-family:inherit; cursor:pointer;}
+
+  .app-shell{display:flex; flex-direction:column; height:100vh; max-width:560px; margin:0 auto; position:relative; background:var(--asphalt);}
+
+  /* ---- Header / signature dashed centerline ---- */
+  header.topbar{background:var(--asphalt-2); padding:16px 18px 14px; border-bottom:1px solid #000; flex:0 0 auto;}
+  .brand{display:flex; align-items:baseline; justify-content:space-between;}
+  .brand h1{font-size:22px; text-transform:uppercase; color:var(--paper);}
+  .brand h1 span{color:var(--line-yellow);}
+  .brand .tag{font-size:11px; color:var(--concrete); text-transform:uppercase; letter-spacing:.08em;}
+  .centerline{
+    height:4px; margin-top:12px; border-radius:2px;
+    background-image:repeating-linear-gradient(90deg, var(--line-yellow) 0 22px, transparent 22px 34px);
+    background-size:200% 100%;
+    animation:drive 3.2s linear infinite;
+  }
+  @media (prefers-reduced-motion:reduce){ .centerline{animation:none;} }
+  @keyframes drive{ from{background-position:0 0;} to{background-position:-200% 0;} }
+
+  /* ---- Tabs content ---- */
+  main{flex:1 1 auto; overflow-y:auto; padding:0;}
+  .screen{display:none; padding:14px 14px 90px;}
+  .screen.active{display:block;}
+  #map-screen{padding:0;}
+  #map-screen.active{display:flex; flex-direction:column; height:100%;}
+
+  .info-card{
+    background:var(--asphalt-2); border:1px solid var(--asphalt-3); border-left:4px solid var(--line-yellow);
+    border-radius:6px; padding:12px 14px; margin-bottom:14px; font-size:13px; color:var(--concrete); line-height:1.5;
+  }
+  .info-card b{color:var(--paper);}
+  .info-card.safety{border-left-color:var(--alto-red);}
+
+  .section-title{display:flex; align-items:center; gap:8px; margin:18px 0 10px; color:var(--concrete); text-transform:uppercase; font-size:12px; letter-spacing:.08em;}
+  .section-title:first-child{margin-top:0;}
+
+  /* ---- Cards ---- */
+  .item-card{
+    background:var(--asphalt-2); border-radius:8px; padding:14px; margin-bottom:12px;
+    border-left:5px solid var(--concrete);
+  }
+  .item-card.st-abierta, .item-card.st-libre{border-left-color:var(--signal-green);}
+  .item-card.st-cerrada, .item-card.st-fila_larga{border-left-color:var(--alto-red);}
+  .item-card.st-fila{border-left-color:var(--line-yellow);}
+
+  .item-top{display:flex; justify-content:space-between; align-items:flex-start; gap:10px;}
+  .item-name{font-size:16px; color:var(--paper); line-height:1.25;}
+  .item-road{font-size:12.5px; color:var(--concrete); margin-top:3px;}
+  .item-state{display:inline-block; margin-top:6px; font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--asphalt); background:var(--concrete); padding:2px 7px; border-radius:3px; font-family:'Oswald',sans-serif;}
+  .approx-flag{font-size:10.5px; color:var(--line-yellow); margin-left:6px;}
+
+  .status-pill{
+    flex:0 0 auto; font-family:'Oswald',sans-serif; font-size:11px; text-transform:uppercase; letter-spacing:.05em;
+    padding:5px 10px; border-radius:20px; white-space:nowrap; color:#111;
+  }
+  .status-pill.st-abierta, .status-pill.st-libre{background:var(--signal-green); color:#08210f;}
+  .status-pill.st-cerrada, .status-pill.st-fila_larga{background:var(--alto-red); color:#2a0a08;}
+  .status-pill.st-fila{background:var(--line-yellow); color:#2a1e00;}
+  .status-pill.st-sin_datos{background:var(--asphalt-3); color:var(--concrete);}
+
+  .item-meta{display:flex; gap:14px; margin-top:10px; font-size:12px; color:var(--concrete); flex-wrap:wrap;}
+  .item-meta .icon{width:13px; height:13px; margin-right:4px; vertical-align:-2px;}
+  .item-desc{font-size:12.5px; color:var(--concrete); margin-top:8px; line-height:1.5;}
+
+  .item-actions{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;}
+  .btn{
+    display:inline-flex; align-items:center; gap:6px; border:none; border-radius:6px; padding:8px 12px;
+    font-size:12.5px; font-weight:600; font-family:'Inter',sans-serif;
+  }
+  .btn .icon{width:14px; height:14px;}
+  .btn-primary{background:var(--line-yellow); color:#241a00;}
+  .btn-ghost{background:var(--asphalt-3); color:var(--paper);}
+
+  .report-form{display:none; margin-top:12px; padding-top:12px; border-top:1px dashed var(--asphalt-3); gap:8px; flex-direction:column;}
+  .report-form.open{display:flex;}
+  .report-form select, .report-form input{
+    background:var(--asphalt); border:1px solid var(--asphalt-3); color:var(--paper); border-radius:5px;
+    padding:8px 9px; font-size:13px; font-family:'Inter',sans-serif;
+  }
+  .report-form .row{display:flex; gap:8px;}
+  .report-form .row > *{flex:1;}
+  .report-note{font-size:11px; color:var(--concrete); margin-top:2px;}
+
+  /* ---- Búsqueda / navegación (tipo Maps-Waze) ---- */
+  .search-bar-wrap{position:relative; padding:12px 14px; background:var(--asphalt-2); border-bottom:1px solid var(--asphalt-3); display:flex; gap:8px; flex:0 0 auto;}
+  .search-input{flex:1; background:var(--asphalt); border:1px solid var(--asphalt-3); color:var(--paper); border-radius:6px; padding:10px 12px; font-size:14px;}
+  .locate-btn{background:var(--info-blue); color:#04222f; border:none; border-radius:6px; width:42px; flex:0 0 auto; display:flex; align-items:center; justify-content:center;}
+  .locate-btn.on{background:var(--signal-green);}
+  .suggestions{position:absolute; left:14px; right:14px; top:56px; background:var(--asphalt-2); border:1px solid var(--asphalt-3); border-radius:6px; z-index:1000; max-height:220px; overflow-y:auto; display:none;}
+  .suggestions.open{display:block;}
+  .suggestion-item{padding:10px 12px; font-size:13px; border-bottom:1px solid var(--asphalt-3); cursor:pointer;}
+  .suggestion-item:last-child{border-bottom:none;}
+  .suggestion-item:hover{background:var(--asphalt-3);}
+
+  #route-summary{background:var(--asphalt-2); border-bottom:1px solid var(--asphalt-3); padding:12px 14px; display:none; flex:0 0 auto;}
+  #route-summary.open{display:block;}
+  .route-stats{display:flex; gap:18px; align-items:baseline;}
+  .route-stats .big{font-family:'Oswald',sans-serif; font-size:22px; color:var(--line-yellow);}
+  .route-stats .lbl{font-size:10px; color:var(--concrete); text-transform:uppercase; letter-spacing:.03em;}
+  .route-actions{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
+  .route-checkpoints{margin-top:8px; font-size:12px; color:var(--concrete);}
+  .cp-item{display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-top:1px dashed var(--asphalt-3);}
+
+  .map-wrap{position:relative; flex:1 1 auto; min-height:0; display:flex;}
+  #map{flex:1 1 auto; width:100%;}
+
+  #nav-banner{position:absolute; top:10px; left:10px; right:10px; background:var(--asphalt-2); border:1px solid var(--line-yellow); border-radius:8px; padding:12px 14px; z-index:1000; display:none; box-shadow:0 4px 14px rgba(0,0,0,.5);}
+  #nav-banner.open{display:block;}
+  .nav-instruction{font-family:'Oswald',sans-serif; font-size:17px; color:var(--paper);}
+  .nav-distance{font-size:12px; color:var(--line-yellow); margin-top:2px;}
+
+  #map-filters{display:flex; gap:8px; padding:10px 14px; background:var(--asphalt-2); border-bottom:1px solid var(--asphalt-3); flex:0 0 auto; overflow-x:auto;}
+  .chip{background:var(--asphalt-3); color:var(--concrete); border:none; padding:6px 12px; border-radius:20px; font-size:12px; font-weight:600; white-space:nowrap;}
+  .chip.active{background:var(--line-yellow); color:#241a00;}
+
+  .map-pin{width:26px; height:26px; background:#fff; border-radius:5px; display:flex; align-items:center; justify-content:center; font-family:'Oswald',sans-serif; font-weight:700; font-size:12px; color:#141414; box-shadow:0 1px 4px rgba(0,0,0,.5);}
+  .user-dot{width:16px; height:16px; border-radius:50%; background:var(--info-blue); border:3px solid #fff; box-shadow:0 0 0 4px rgba(78,161,211,.35);}
+  .leaflet-popup-content-wrapper{background:var(--asphalt-2); color:var(--paper); border-radius:8px;}
+  .leaflet-popup-tip{background:var(--asphalt-2);}
+  .popup-wrap{min-width:210px;}
+  .popup-wrap h3{font-size:14px; margin-bottom:4px;}
+  .popup-wrap .item-road{margin-bottom:6px;}
+
+  #report-fab{position:absolute; bottom:16px; right:14px; z-index:1000; background:var(--line-yellow); color:#241a00; border:none; width:52px; height:52px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(0,0,0,.5);}
+  #report-menu{position:absolute; bottom:76px; right:14px; z-index:1000; background:var(--asphalt-2); border:1px solid var(--asphalt-3); border-radius:8px; padding:8px; display:none; flex-direction:column; gap:4px; min-width:200px;}
+  #report-menu.open{display:flex;}
+  .report-menu-item{display:flex; align-items:center; gap:9px; background:none; border:none; color:var(--paper); padding:9px 10px; border-radius:6px; font-size:13px; text-align:left;}
+  .report-menu-item:hover{background:var(--asphalt-3);}
+  .report-menu-item .dot{width:20px; height:20px; border-radius:4px; display:flex; align-items:center; justify-content:center; font-family:'Oswald',sans-serif; font-weight:700; font-size:10px; color:#111; flex:0 0 auto;}
+
+  /* ---- Rutas ---- */
+  .route-card{background:var(--asphalt-2); border-radius:8px; padding:14px; margin-bottom:14px;}
+  .route-card h3{font-size:15px; color:var(--line-yellow); margin-bottom:4px;}
+  .route-card p{font-size:12.5px; color:var(--concrete); line-height:1.5; margin:4px 0 10px;}
+  .route-stops{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px;}
+  .route-stops li{display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--paper); position:relative; padding-left:4px;}
+  .route-stops li::before{content:""; width:8px; height:8px; border-radius:50%; background:var(--concrete); flex:0 0 auto;}
+  .route-stops li.st-abierta::before, .route-stops li.st-libre::before{background:var(--signal-green);}
+  .route-stops li.st-cerrada::before, .route-stops li.st-fila_larga::before{background:var(--alto-red);}
+  .route-stops li.st-fila::before{background:var(--line-yellow);}
+
+  /* ---- Tab bar ---- */
+  nav.tabbar{
+    position:absolute; left:0; right:0; bottom:0; max-width:560px; margin:0 auto;
+    display:grid; grid-template-columns:repeat(4,1fr); background:var(--asphalt-2); border-top:1px solid #000;
+  }
+  nav.tabbar button{
+    background:none; border:none; color:var(--concrete); padding:10px 4px 8px; display:flex; flex-direction:column;
+    align-items:center; gap:4px; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; font-family:'Oswald',sans-serif;
+  }
+  nav.tabbar button .icon{width:20px; height:20px;}
+  nav.tabbar button.active{color:var(--line-yellow);}
+
+  .icon{fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round;}
+</style>
+</head>
+<body>
+<div class="app-shell">
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>RUTA <span>PESADA</span></h1>
+      <div class="tag">Norte de México</div>
+    </div>
+    <div class="centerline"></div>
+  </header>
+
+  <main>
+
+    <!-- MAPA / NAVEGACIÓN -->
+    <section id="map-screen" class="screen active">
+
+      <div class="search-bar-wrap">
+        <input id="dest-input" class="search-input" type="text" placeholder="¿A dónde vas? Busca un destino" autocomplete="off">
+        <button id="locate-btn" class="locate-btn" title="Usar mi ubicación">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+        </button>
+        <div id="suggestions" class="suggestions"></div>
+      </div>
+
+      <div id="route-summary">
+        <div class="route-stats">
+          <div><div class="big" id="rs-distance">--</div><div class="lbl">Distancia</div></div>
+          <div><div class="big" id="rs-time">--</div><div class="lbl">Tiempo est.</div></div>
+          <div><div class="big" id="rs-checkpoints">--</div><div class="lbl">Puntos en ruta</div></div>
+        </div>
+        <div class="route-actions">
+          <button class="btn btn-primary" id="start-nav-btn">Iniciar navegación</button>
+          <button class="btn btn-ghost" id="toggle-steps-btn">Ver pasos</button>
+          <button class="btn btn-ghost" id="cancel-route-btn">Cancelar</button>
+        </div>
+        <div class="report-note">Ruta calculada con datos abiertos (OpenStreetMap), sin restricciones de peso/altura para camiones. Verifica siempre las restricciones locales.</div>
+        <div id="route-checkpoints" class="route-checkpoints"></div>
+        <div id="route-steps" class="route-checkpoints" style="display:none;"></div>
+      </div>
+
+      <div id="map-filters">
+        <button class="chip active" data-filter="all">Todo</button>
+        <button class="chip active" data-filter="basculas">Básculas</button>
+        <button class="chip active" data-filter="retenes">Retenes</button>
+        <button class="chip active" data-filter="incidentes">Incidentes</button>
+      </div>
+
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div id="nav-banner">
+          <div class="nav-instruction" id="nav-instruction">Calculando ruta…</div>
+          <div class="nav-distance" id="nav-distance"></div>
+          <button class="btn btn-ghost" id="stop-nav-btn" style="margin-top:10px;">Detener navegación</button>
+        </div>
+        <button id="report-fab" title="Reportar incidente">
+          <svg class="icon" viewBox="0 0 24 24" style="stroke:#241a00;"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <div id="report-menu"></div>
+      </div>
+    </section>
+
+    <!-- BÁSCULAS -->
+    <section id="basculas-screen" class="screen">
+      <div class="info-card"><b>Nota:</b> a nivel nacional operan muy pocas básculas fijas de la SICT/SCT y su funcionamiento cambia con frecuencia; muchas operan de forma móvil o intermitente. Por eso el estatus "abierta/cerrada" depende de reportes recientes de la comunidad, no de un horario fijo.</div>
+      <div id="basculas-list"></div>
+    </section>
+
+    <!-- RETENES -->
+    <section id="retenes-screen" class="screen">
+      <div class="info-card safety"><b>Cómo distinguir un retén oficial:</b> personal uniformado y con botas (no tenis), unidades con logotipos visibles, e instalaciones fijas y señalizadas. Ante un punto de revisión que se vea irregular, reduce la velocidad, evita confrontarte o acelerar de golpe, y de ser posible prioriza usar autopistas de cuota.</div>
+      <div id="retenes-list"></div>
+    </section>
+
+    <!-- RUTAS -->
+    <section id="rutas-screen" class="screen">
+      <div class="info-card">Corredores carreteros con la ubicación de básculas y retenes agrupados por tramo. Las restricciones de circulación de carga dentro de zonas urbanas varían por municipio; verifica siempre el reglamento de tránsito local de la ciudad donde operas.</div>
+      <div id="rutas-list"></div>
+    </section>
+
+  </main>
+
+  <nav class="tabbar">
+    <button data-tab="map-screen" class="active">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M9 3 3 5.5v15L9 18l6 2.5 6-2.5v-15L15 5.5 9 3z"/><path d="M9 3v15M15 5.5v15"/></svg>
+      Mapa
+    </button>
+    <button data-tab="basculas-screen">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v18M7 7h10M7 7 4 13a3 3 0 0 0 6 0L7 7zM17 7l-3 6a3 3 0 0 0 6 0l-3-6zM8 21h8"/></svg>
+      Básculas
+    </button>
+    <button data-tab="retenes-screen">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 2 4 5.5v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10v-6L12 2z"/></svg>
+      Retenes
+    </button>
+    <button data-tab="rutas-screen">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M9 21 7 3M15 21l2-18M12 6v2M12 11v2M12 16v2"/></svg>
+      Rutas
+    </button>
+  </nav>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ============ DATOS BASE (investigados de fuentes públicas / prensa) ============ */
+const BASCULAS = [
+  {
+    id:'b-slrc-mxl', kind:'basculas',
+    nombre:'Centro Fijo de Pesaje San Luis Río Colorado–Mexicali',
+    carretera:'Carretera Federal 2, tramo San Luis Río Colorado – Mexicali',
+    entidad:'Baja California / Sonora',
+    lat:32.34, lng:-114.97, aprox:true,
+    desc:'Centro fijo de peso y dimensiones operado por la SCT/SICT. Se han reportado turnos de operación de 12 a 24 horas, variables según el operativo vigente.'
+  },
+  {
+    id:'b-gdl', kind:'basculas',
+    nombre:'Báscula SCT — zona Guadalajara',
+    carretera:'Accesos carreteros a Guadalajara, Jalisco',
+    entidad:'Jalisco',
+    lat:20.60, lng:-103.35, aprox:true, sinConfirmar:true,
+    desc:'No se localizó una ubicación oficial vigente y confirmada. Repórtala si conoces el punto exacto para ayudar a otros operadores.'
+  }
+];
+
+const RETENES = [
+  {
+    id:'r-cucapa', kind:'retenes',
+    nombre:'Retén Militar Cucapá',
+    carretera:'Carretera Federal 2, salida oriente hacia Sonoyta',
+    entidad:'San Luis Río Colorado, Sonora',
+    lat:32.45, lng:-114.68, aprox:true,
+    desc:'Puesto del Ejército Mexicano (45ª Zona Militar) a la entrada/salida oriente de la ciudad. Transportistas reportan filas de varias horas en temporada alta.'
+  },
+  {
+    id:'r-centinela', kind:'retenes',
+    nombre:'Retén Militar El Centinela',
+    carretera:'Carretera Mexicali–La Rumorosa, km 41',
+    entidad:'Baja California',
+    lat:32.57, lng:-116.05, aprox:true,
+    desc:'Puesto de revisión permanente sobre la vía Mexicali–Tijuana. Se han reportado filas de hasta 4-5 km en horas pico.'
+  },
+  {
+    id:'r-querobabi', kind:'retenes',
+    nombre:'Retén Militar Querobabi',
+    carretera:'Carretera Federal 15, km 112, tramo Hermosillo–Nogales',
+    entidad:'Opodepe, Sonora',
+    lat:30.65, lng:-111.05, aprox:false,
+    desc:'Instalación militar permanente desde 2009. Es uno de los puntos con mayores tiempos de espera reportados del país: desde 90 minutos hasta 10-12 horas, sobre todo en temporada de zafra.'
+  },
+  {
+    id:'r-lasalada', kind:'retenes',
+    nombre:'Retén La Salada',
+    carretera:'Sonora — tramo exacto por confirmar',
+    entidad:'Sonora',
+    lat:27.95, lng:-110.55, aprox:true, sinConfirmar:true,
+    desc:'Citado junto con Querobabi y Cucapá por transportistas y Canacar/AMOTAC como punto con esperas de varias horas. Ayuda a precisar su ubicación exacta con un reporte.'
+  },
+  {
+    id:'r-sanroberto', kind:'retenes',
+    nombre:'Retén San Roberto',
+    carretera:'Carretera Federal 57, km 129, tramo Matehuala–Saltillo',
+    entidad:'Galeana, Nuevo León',
+    lat:24.80, lng:-100.20, aprox:true,
+    desc:'Retén federal fijo, opera en ambos sentidos de la vía. Punto de revisión frecuentemente señalado por transportistas por sus largas filas.'
+  },
+  {
+    id:'r-desengano', kind:'retenes',
+    nombre:'Retén El Desengaño',
+    carretera:'Carretera Federal 15, Valle de El Carrizo',
+    entidad:'Ahome, Sinaloa',
+    lat:25.97, lng:-109.10, aprox:true,
+    desc:'A unos 12 km del límite Sinaloa–Sonora. Puesto de inspección permanente de Sedena/Guardia Nacional; las filas más largas suelen darse por la noche y en temporada agrícola.'
+  },
+  {
+    id:'r-aguaprieta', kind:'retenes',
+    nombre:'Control militar — Agua Prieta',
+    carretera:'Zona urbana y accesos carreteros de Agua Prieta',
+    entidad:'Agua Prieta, Sonora',
+    lat:31.326, lng:-109.549, aprox:true, sinConfirmar:true,
+    desc:'Ciudad fronteriza con guarnición militar activa. Si conoces un punto de revisión carretero específico (no solo la guarnición urbana), repórtalo para precisar el mapa.'
+  }
+];
+
+const RUTAS = [
+  { titulo:'Corredor Fed. 2 — San Luis Río Colorado ↔ Mexicali', ids:['b-slrc-mxl','r-cucapa','r-centinela'],
+    nota:'Incluye el único centro fijo de pesaje confirmado de la zona y dos retenes militares permanentes.' },
+  { titulo:'Corredor Fed. 15 — Sinaloa ↔ Sonora ↔ Nogales', ids:['r-desengano','r-lasalada','r-querobabi'],
+    nota:'Ruta troncal hacia la frontera con Arizona. Es el tramo con más reportes de filas largas del país.' },
+  { titulo:'Corredor Fed. 57 — Matehuala ↔ Saltillo', ids:['r-sanroberto'],
+    nota:'Único retén fijo confirmado en este tramo, en San Roberto, Galeana, N.L.' }
+];
+
+const STATUS_OPTIONS = {
+  basculas:[['sin_datos','Sin datos'],['abierta','Abierta'],['cerrada','Cerrada']],
+  retenes:[['sin_datos','Sin datos'],['libre','Vía libre'],['fila','Con fila'],['fila_larga','Fila larga (+2h)']]
+};
+const STATUS_LABEL = {
+  abierta:'Abierta', cerrada:'Cerrada', libre:'Vía libre', fila:'Con fila',
+  fila_larga:'Fila larga', sin_datos:'Sin datos'
+};
+
+const INCIDENT_TYPES = {
+  accidente:{label:'Accidente', letter:'A', color:'var(--alto-red)'},
+  trafico:{label:'Tráfico pesado', letter:'T', color:'var(--line-yellow)'},
+  cerrado:{label:'Camino cerrado', letter:'X', color:'var(--alto-red)'},
+  patrulla:{label:'Patrulla / control', letter:'P', color:'var(--info-blue)'},
+  clima:{label:'Clima / derrumbe', letter:'C', color:'var(--concrete)'}
+};
+
+let reports = { basculas:{}, retenes:{} };
+let incidentes = [];
+let map, markersLayer;
+let activeFilters = new Set(['basculas','retenes','incidentes']);
+
+let userPos = null, watchId = null, userMarker = null;
+let routeLayer = null, routeCoords = null, routeSteps = null, routeCheckpointsOnRoute = [];
+let navActive = false, navStepIndex = 0, navAnnouncedStep = false, navAnnouncedCheckpoints = new Set();
+
+/* ============ UTILIDADES ============ */
+function distKm(lat1,lng1,lat2,lng2){
+  const R=6371, toRad=d=>d*Math.PI/180;
+  const dLat=toRad(lat2-lat1), dLng=toRad(lng2-lng1);
+  const a=Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLng/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function timeAgo(ts){
+  if(!ts) return 'Sin reportes aún';
+  const mins = Math.floor((Date.now()-ts)/60000);
+  if(mins < 1) return 'hace un momento';
+  if(mins < 60) return `hace ${mins} min`;
+  const hrs = Math.floor(mins/60);
+  if(hrs < 24) return `hace ${hrs} h`;
+  return `hace ${Math.floor(hrs/24)} d`;
+}
+function gmapsLink(lat,lng){
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+}
+function speak(text){
+  if(!('speechSynthesis' in window)) return;
+  const u=new SpeechSynthesisUtterance(text);
+  u.lang='es-MX';
+  window.speechSynthesis.speak(u);
+}
+
+/* ============ STORAGE: básculas / retenes ============ */
+async function loadReports(kind){
+  try{
+    const res = await window.storage.get('reportes_'+kind, true);
+    return res && res.value ? JSON.parse(res.value) : {};
+  }catch(e){ return {}; }
+}
+async function saveReport(kind, id, status, waitMinutes, note){
+  reports[kind][id] = { status, waitMinutes: waitMinutes || null, note: note || '', ts: Date.now() };
+  try{
+    await window.storage.set('reportes_'+kind, JSON.stringify(reports[kind]), true);
+  }catch(e){ console.error('No se pudo guardar el reporte', e); }
+}
+function getReport(kind, id){
+  return reports[kind][id] || { status:'sin_datos', waitMinutes:null, note:'', ts:null };
+}
+
+/* ============ STORAGE: incidentes tipo Waze ============ */
+async function loadIncidentes(){
+  try{
+    const res = await window.storage.get('incidentes_reportes', true);
+    return res && res.value ? JSON.parse(res.value) : [];
+  }catch(e){ return []; }
+}
+async function saveIncidentes(){
+  try{ await window.storage.set('incidentes_reportes', JSON.stringify(incidentes), true); }
+  catch(e){ console.error(e); }
+}
+async function addIncidente(tipo, lat, lng){
+  incidentes.push({ id:'inc_'+Date.now()+'_'+Math.random().toString(36).slice(2,7), tipo, lat, lng, ts:Date.now() });
+  await saveIncidentes();
+  refreshMarkers();
+}
+
+/* ============ RENDER: LISTAS ============ */
+function itemCardHTML(item){
+  const r = getReport(item.kind, item.id);
+  const opts = STATUS_OPTIONS[item.kind].map(([v,l]) =>
+    `<option value="${v}" ${r.status===v?'selected':''}>${l}</option>`).join('');
+  return `
+  <div class="item-card st-${r.status}" data-kind="${item.kind}" data-id="${item.id}">
+    <div class="item-top">
+      <div>
+        <div class="item-name">${item.nombre}</div>
+        <div class="item-road">${item.carretera}</div>
+        <span class="item-state">${item.entidad}</span>
+        ${item.aprox ? `<span class="approx-flag">${item.sinConfirmar ? '● sin confirmar' : '● ubicación aprox.'}</span>` : ''}
+      </div>
+      <div class="status-pill st-${r.status}">${STATUS_LABEL[r.status]}</div>
+    </div>
+    <div class="item-desc">${item.desc}</div>
+    <div class="item-meta">
+      <span><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>${timeAgo(r.ts)}</span>
+      ${r.waitMinutes ? `<span class="mono">⏱ ${r.waitMinutes} min reportados</span>` : ''}
+    </div>
+    <div class="item-actions">
+      <a class="btn btn-primary" href="${gmapsLink(item.lat,item.lng)}" target="_blank" rel="noopener">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9l-2 6-6 2 2-6 6-2z"/></svg>
+        ETA con tráfico (Google Maps)
+      </a>
+      <button class="btn btn-ghost report-toggle" data-kind="${item.kind}" data-id="${item.id}">
+        Reportar estatus
+      </button>
+    </div>
+    <div class="report-form" data-kind="${item.kind}" data-id="${item.id}">
+      <div class="row">
+        <select class="rep-status">${opts}</select>
+        <input class="rep-wait" type="number" min="0" placeholder="min. de espera">
+      </div>
+      <input class="rep-note" type="text" placeholder="Nota opcional (ej. sólo 1 carril abierto)">
+      <button class="btn btn-primary rep-submit" data-kind="${item.kind}" data-id="${item.id}">Enviar reporte</button>
+      <div class="report-note">Tu reporte es visible para cualquier persona que use esta app.</div>
+    </div>
+  </div>`;
+}
+function renderList(containerId, items){
+  document.getElementById(containerId).innerHTML = items.map(itemCardHTML).join('');
+}
+function renderRutas(){
+  const html = RUTAS.map(ruta=>{
+    const stops = ruta.ids.map(id=>{
+      const item = [...BASCULAS,...RETENES].find(i=>i.id===id);
+      const r = getReport(item.kind, item.id);
+      return `<li class="st-${r.status}">${item.nombre} <span class="mono" style="color:var(--concrete)">— ${STATUS_LABEL[r.status]}</span></li>`;
+    }).join('');
+    return `<div class="route-card">
+      <h3>${ruta.titulo}</h3>
+      <p>${ruta.nota}</p>
+      <ul class="route-stops">${stops}</ul>
+    </div>`;
+  }).join('');
+  document.getElementById('rutas-list').innerHTML = html;
+}
+function renderAll(){
+  renderList('basculas-list', BASCULAS);
+  renderList('retenes-list', RETENES);
+  renderRutas();
+  refreshMarkers();
+}
+
+/* ============ MAPA ============ */
+function initMap(){
+  map = L.map('map', { zoomControl:true }).setView([26.5,-108.5], 5.4);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution:'&copy; OpenStreetMap contributors', maxZoom:18
+  }).addTo(map);
+  markersLayer = L.layerGroup().addTo(map);
+}
+function refreshMarkers(){
+  markersLayer.clearLayers();
+  const all = [...BASCULAS.map(b=>({...b})), ...RETENES.map(r=>({...r}))];
+  all.forEach(item=>{
+    if(!activeFilters.has(item.kind)) return;
+    const r = getReport(item.kind, item.id);
+    const letter = item.kind==='basculas' ? 'B' : 'R';
+    const colorVar = {abierta:'var(--signal-green)', libre:'var(--signal-green)',
+      cerrada:'var(--alto-red)', fila_larga:'var(--alto-red)', fila:'var(--line-yellow)',
+      sin_datos:'var(--concrete)'}[r.status];
+    const icon = L.divIcon({
+      className:'', html:`<div class="map-pin" style="border:2px solid ${colorVar}">${letter}</div>`,
+      iconSize:[26,26], iconAnchor:[13,13]
+    });
+    const marker = L.marker([item.lat, item.lng], {icon}).addTo(markersLayer);
+    marker.bindPopup(`
+      <div class="popup-wrap">
+        <h3>${item.nombre}</h3>
+        <div class="item-road">${item.carretera}</div>
+        <div class="status-pill st-${r.status}" style="display:inline-block; margin:6px 0;">${STATUS_LABEL[r.status]}</div>
+        <div class="item-actions">
+          <a class="btn btn-primary" href="${gmapsLink(item.lat,item.lng)}" target="_blank" rel="noopener">Cómo llegar</a>
+        </div>
+      </div>
+    `);
+  });
+
+  if(activeFilters.has('incidentes')){
+    incidentes.forEach(inc=>{
+      const type = INCIDENT_TYPES[inc.tipo];
+      if(!type) return;
+      const ageH = (Date.now()-inc.ts)/3600000;
+      const icon = L.divIcon({
+        className:'', html:`<div class="map-pin" style="border:2px solid ${type.color}; opacity:${ageH>4?0.55:1}">${type.letter}</div>`,
+        iconSize:[26,26], iconAnchor:[13,13]
+      });
+      const marker = L.marker([inc.lat,inc.lng], {icon}).addTo(markersLayer);
+      marker.bindPopup(`<div class="popup-wrap"><h3>${type.label}</h3><div class="item-road">${timeAgo(inc.ts)}${ageH>4?' — reporte antiguo, verifica en sitio':''}</div></div>`);
+    });
+  }
+
+  if(userPos){ updateUserMarker(); }
+}
+
+/* ============ GEOLOCALIZACIÓN ============ */
+function toggleLocate(){
+  const btn = document.getElementById('locate-btn');
+  if(watchId){
+    navigator.geolocation.clearWatch(watchId); watchId=null;
+    btn.classList.remove('on');
+    return;
+  }
+  if(!navigator.geolocation){ alert('Este navegador no soporta geolocalización.'); return; }
+  watchId = navigator.geolocation.watchPosition(pos=>{
+    userPos = { lat:pos.coords.latitude, lng:pos.coords.longitude };
+    btn.classList.add('on');
+    updateUserMarker();
+    if(navActive) updateNavigation();
+  }, err=>{ console.warn(err); alert('No se pudo obtener tu ubicación. Revisa los permisos de localización.'); }, { enableHighAccuracy:true, maximumAge:5000 });
+}
+function updateUserMarker(){
+  if(!userPos) return;
+  if(!userMarker){
+    userMarker = L.marker([userPos.lat,userPos.lng], {
+      icon:L.divIcon({className:'', html:'<div class="user-dot"></div>', iconSize:[16,16], iconAnchor:[8,8]}),
+      zIndexOffset:1000
+    }).addTo(map);
+  }else{
+    userMarker.setLatLng([userPos.lat,userPos.lng]);
+  }
+  if(navActive) map.panTo([userPos.lat,userPos.lng]);
+}
+
+/* ============ BÚSQUEDA DE DESTINO (Nominatim) ============ */
+let searchTimeout=null;
+function wireSearch(){
+  document.getElementById('dest-input').addEventListener('input', e=>{
+    clearTimeout(searchTimeout);
+    const q=e.target.value.trim();
+    if(q.length<3){ document.getElementById('suggestions').classList.remove('open'); return; }
+    searchTimeout=setTimeout(()=>runSearch(q),500);
+  });
+  document.getElementById('suggestions').addEventListener('click', e=>{
+    const item=e.target.closest('.suggestion-item');
+    if(!item) return;
+    document.getElementById('dest-input').value=item.textContent;
+    document.getElementById('suggestions').classList.remove('open');
+    calcularRuta(parseFloat(item.dataset.lat), parseFloat(item.dataset.lng));
+  });
+}
+async function runSearch(q){
+  try{
+    const url=`https://nominatim.openstreetmap.org/search?format=json&countrycodes=mx&limit=5&q=${encodeURIComponent(q)}`;
+    const res=await fetch(url);
+    const data=await res.json();
+    const box=document.getElementById('suggestions');
+    if(!data.length){ box.classList.remove('open'); return; }
+    box.innerHTML=data.map(d=>`<div class="suggestion-item" data-lat="${d.lat}" data-lng="${d.lon}">${d.display_name}</div>`).join('');
+    box.classList.add('open');
+  }catch(e){ console.error(e); }
+}
+
+/* ============ CÁLCULO DE RUTA (OSRM) ============ */
+async function calcularRuta(destLat, destLng){
+  if(!userPos){
+    alert('Primero activa "Mi ubicación" (ícono junto al buscador) para calcular la ruta desde donde estás.');
+    return;
+  }
+  try{
+    const url=`https://router.project-osrm.org/route/v1/driving/${userPos.lng},${userPos.lat};${destLng},${destLat}?overview=full&geometries=geojson&steps=true`;
+    const res=await fetch(url);
+    const data=await res.json();
+    if(!data.routes || !data.routes.length){ alert('No se encontró una ruta hacia ese destino.'); return; }
+    const route=data.routes[0];
+    routeCoords=route.geometry.coordinates.map(c=>[c[1],c[0]]);
+    routeSteps=route.legs[0].steps.map(s=>({
+      text: describeStep(s), distance:s.distance, location:[s.maneuver.location[1], s.maneuver.location[0]]
+    }));
+    drawRoute();
+    showRouteSummary(route.distance, route.duration);
+    findCheckpointsOnRoute();
+    navStepIndex=0; navAnnouncedStep=false; navAnnouncedCheckpoints=new Set();
+  }catch(e){
+    console.error(e);
+    alert('No se pudo calcular la ruta: el servicio abierto de rutas no respondió. Intenta de nuevo en un momento.');
+  }
+}
+function describeStep(s){
+  const m=s.maneuver, name=s.name||'la vía';
+  const mod={left:'a la izquierda', right:'a la derecha', straight:'de frente',
+    'slight left':'ligeramente a la izquierda', 'slight right':'ligeramente a la derecha',
+    'sharp left':'con fuerza a la izquierda', 'sharp right':'con fuerza a la derecha'}[m.modifier]||'';
+  if(m.type==='depart') return `Sal por ${name}`;
+  if(m.type==='arrive') return 'Llegada a tu destino';
+  if(m.type==='roundabout') return `Toma la glorieta y sal por ${name}`;
+  if(m.type==='turn') return `Gira ${mod} en ${name}`;
+  if(m.type==='merge') return `Incorpórate a ${name}`;
+  if(m.type==='fork') return `Mantente ${mod} hacia ${name}`;
+  return `Continúa por ${name}`;
+}
+function drawRoute(){
+  if(routeLayer) map.removeLayer(routeLayer);
+  routeLayer=L.polyline(routeCoords, {color:'#F2B705', weight:5, opacity:.85}).addTo(map);
+  map.fitBounds(routeLayer.getBounds(), {padding:[40,40]});
+}
+function showRouteSummary(distM, durS){
+  document.getElementById('rs-distance').textContent=(distM/1000).toFixed(0)+' km';
+  document.getElementById('rs-time').textContent=Math.round(durS/60)+' min';
+  document.getElementById('route-summary').classList.add('open');
+}
+function findCheckpointsOnRoute(){
+  const all=[...BASCULAS,...RETENES];
+  routeCheckpointsOnRoute = all.map(item=>{
+    let minDist=Infinity, atKm=0, acc=0;
+    for(let i=1;i<routeCoords.length;i++){
+      acc += distKm(routeCoords[i-1][0],routeCoords[i-1][1],routeCoords[i][0],routeCoords[i][1]);
+      const d = distKm(item.lat,item.lng, routeCoords[i][0], routeCoords[i][1]);
+      if(d<minDist){ minDist=d; atKm=acc; }
+    }
+    return { item, minDist, atKm };
+  }).filter(x=>x.minDist<4).sort((a,b)=>a.atKm-b.atKm);
+
+  const box=document.getElementById('route-checkpoints');
+  document.getElementById('rs-checkpoints').textContent=routeCheckpointsOnRoute.length;
+  if(!routeCheckpointsOnRoute.length){
+    box.innerHTML='<div class="cp-item"><span>Sin básculas o retenes conocidos sobre esta ruta.</span></div>';
+    return;
+  }
+  box.innerHTML = routeCheckpointsOnRoute.map(x=>{
+    const r=getReport(x.item.kind, x.item.id);
+    return `<div class="cp-item"><span>${x.item.nombre}</span><span class="mono">km ${x.atKm.toFixed(0)} · ${STATUS_LABEL[r.status]}</span></div>`;
+  }).join('');
+}
+function cancelRoute(){
+  if(routeLayer){ map.removeLayer(routeLayer); routeLayer=null; }
+  routeCoords=null; routeSteps=null; routeCheckpointsOnRoute=[];
+  document.getElementById('route-summary').classList.remove('open');
+  document.getElementById('dest-input').value='';
+  stopNav();
+}
+
+/* ============ NAVEGACIÓN CON VOZ (tipo Waze) ============ */
+function startNav(){
+  if(!routeCoords){ return; }
+  navActive=true;
+  document.getElementById('nav-banner').classList.add('open');
+  if(!watchId) toggleLocate();
+  updateNavigation();
+}
+function stopNav(){
+  navActive=false;
+  document.getElementById('nav-banner').classList.remove('open');
+}
+function updateNavigation(){
+  if(!userPos || !routeSteps || !routeSteps.length) return;
+  const step=routeSteps[navStepIndex];
+  const d=distKm(userPos.lat,userPos.lng, step.location[0], step.location[1]);
+  document.getElementById('nav-instruction').textContent=step.text;
+  document.getElementById('nav-distance').textContent = d<1 ? Math.round(d*1000)+' m' : d.toFixed(1)+' km';
+  if(d<0.4 && !navAnnouncedStep){ speak(step.text); navAnnouncedStep=true; }
+  if(d<0.05 && navStepIndex<routeSteps.length-1){ navStepIndex++; navAnnouncedStep=false; }
+
+  routeCheckpointsOnRoute.forEach(x=>{
+    const dc=distKm(userPos.lat,userPos.lng,x.item.lat,x.item.lng);
+    const r=getReport(x.item.kind,x.item.id);
+    if(dc<6 && dc>0.3 && !navAnnouncedCheckpoints.has(x.item.id) && (r.status==='fila'||r.status==='fila_larga'||r.status==='cerrada')){
+      speak(`Atención, en ${dc.toFixed(0)} kilómetros: ${x.item.nombre}, ${STATUS_LABEL[r.status]}`);
+      navAnnouncedCheckpoints.add(x.item.id);
+    }
+  });
+}
+
+/* ============ REPORTE RÁPIDO DE INCIDENTES (FAB) ============ */
+function wireReportFab(){
+  const menu=document.getElementById('report-menu');
+  menu.innerHTML = Object.entries(INCIDENT_TYPES).map(([k,v])=>
+    `<button class="report-menu-item" data-tipo="${k}"><span class="dot" style="background:${v.color}">${v.letter}</span>${v.label}</button>`
+  ).join('');
+  document.getElementById('report-fab').addEventListener('click', ()=> menu.classList.toggle('open'));
+  menu.addEventListener('click', e=>{
+    const btn=e.target.closest('.report-menu-item');
+    if(!btn) return;
+    menu.classList.remove('open');
+    if(!userPos){ alert('Activa "Mi ubicación" para reportar en tu posición actual.'); return; }
+    addIncidente(btn.dataset.tipo, userPos.lat, userPos.lng);
+  });
+}
+
+/* ============ TABS ============ */
+document.querySelectorAll('nav.tabbar button').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('nav.tabbar button').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+    if(btn.dataset.tab==='map-screen'){ setTimeout(()=>map.invalidateSize(),80); }
+  });
+});
+
+document.querySelectorAll('#map-filters .chip').forEach(chip=>{
+  chip.addEventListener('click', ()=>{
+    const f = chip.dataset.filter;
+    if(f==='all'){
+      activeFilters = new Set(['basculas','retenes','incidentes']);
+      document.querySelectorAll('#map-filters .chip').forEach(c=>c.classList.add('active'));
+    }else{
+      chip.classList.toggle('active');
+      if(chip.classList.contains('active')) activeFilters.add(f); else activeFilters.delete(f);
+      document.querySelector('[data-filter="all"]').classList.toggle('active', activeFilters.size===3);
+    }
+    refreshMarkers();
+  });
+});
+
+/* ============ REPORTES básculas/retenes (delegación) ============ */
+document.addEventListener('click', (e)=>{
+  const toggle = e.target.closest('.report-toggle');
+  if(toggle){
+    const form = document.querySelector(`.report-form[data-kind="${toggle.dataset.kind}"][data-id="${toggle.dataset.id}"]`);
+    if(form) form.classList.toggle('open');
+    return;
+  }
+  const submit = e.target.closest('.rep-submit');
+  if(submit){
+    const kind = submit.dataset.kind, id = submit.dataset.id;
+    const form = submit.closest('.report-form');
+    const status = form.querySelector('.rep-status').value;
+    const wait = parseInt(form.querySelector('.rep-wait').value,10);
+    const note = form.querySelector('.rep-note').value.trim();
+    saveReport(kind, id, status, isNaN(wait)?null:wait, note).then(renderAll);
+  }
+});
+
+document.getElementById('start-nav-btn').addEventListener('click', startNav);
+document.getElementById('stop-nav-btn').addEventListener('click', stopNav);
+document.getElementById('cancel-route-btn').addEventListener('click', cancelRoute);
+document.getElementById('toggle-steps-btn').addEventListener('click', ()=>{
+  const el=document.getElementById('route-steps');
+  const isOpen = el.style.display!=='none';
+  el.style.display = isOpen ? 'none' : 'block';
+  if(!isOpen && routeSteps){
+    el.innerHTML = routeSteps.map(s=>`<div class="cp-item"><span>${s.text}</span><span class="mono">${(s.distance/1000).toFixed(1)} km</span></div>`).join('');
+  }
+});
+document.getElementById('locate-btn').addEventListener('click', toggleLocate);
+
+/* ============ INIT ============ */
+(async function init(){
+  initMap();
+  wireSearch();
+  wireReportFab();
+  reports.basculas = await loadReports('basculas');
+  reports.retenes = await loadReports('retenes');
+  incidentes = await loadIncidentes();
+  renderAll();
+})();
+
+/* ============ MODO INSTALABLE (PWA) ============ */
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
